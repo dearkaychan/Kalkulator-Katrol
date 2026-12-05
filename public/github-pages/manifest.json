@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "FairGrade — Katrol Nilai 3 Lapisan",
+  "short_name": "FairGrade",
+  "description": "Aplikasi katrol nilai adil berbasis Sistem 3 Lapisan (Offline-First PWA) untuk satu guru, mendukung sinkronisasi Google Drive.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#1d4ed8",
+  "background_color": "#f8fafc",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

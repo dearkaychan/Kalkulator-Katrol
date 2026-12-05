@@ -1,0 +1,6 @@
+{
+  "name": "FairGrade — Aplikasi Katrol Nilai Adil",
+  "description": "Aplikasi katrol nilai berbasis Sistem 3 Lapisan untuk keadilan rentang nilai, preservasi peringkat, kepatuhan plafon rapor, serta dashboard pelaporan dan ekspor e-Rapor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
