@@ -3,9 +3,7 @@ import {
   BookOpen,
   Calculator,
   CheckCircle2,
-  Cloud,
   Download,
-  HelpCircle,
   Laptop,
   LayoutDashboard,
   Menu,
@@ -16,19 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
-import { DriveHelpModal } from './components/DriveHelpModal';
 import { GradeWorkspace, WorkspaceBatchDraft } from './components/GradeWorkspace';
 import { OfflineToolsModal } from './components/OfflineToolsModal';
 import { ReportingDashboard } from './components/ReportingDashboard';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { usePWAInstall } from './hooks/usePWAInstall';
-import {
-  connectGoogleDrive,
-  disconnectGoogleDrive,
-  DriveAuthStatus,
-  getDriveAuthStatus,
-  subscribeDriveAuth,
-} from './lib/googleDrive';
 import {
   deleteBatchById,
   getBatchById,
@@ -40,7 +30,15 @@ import {
 } from './lib/localStore';
 import { createSampleDataset, DEFAULT_CONFIG } from './lib/threeTierEngine';
 
-type NavView = 'workspace' | 'dashboard' | 'guide';
+type NavView = 'workspace' | 'dashboard' | 'guide' | 'privacy' | 'terms';
+
+function getInitialNavView(): NavView {
+  if (typeof window === 'undefined') return 'workspace';
+  const page = new URLSearchParams(window.location.search).get('page');
+  if (page === 'privacy') return 'privacy';
+  if (page === 'terms') return 'terms';
+  return 'workspace';
+}
 
 const EMPTY_AGGREGATE: ReportingAggregate = {
   totalBatches: 0,
@@ -67,18 +65,16 @@ function createFreshDraft(): WorkspaceBatchDraft {
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState<NavView>('workspace');
+  const [activeView, setActiveView] = useState<NavView>(getInitialNavView);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
-  const [driveHelpOpen, setDriveHelpOpen] = useState(false);
 
   const [teacherProfile, setTeacherProfile] = useState<TeacherProfile>(() => getTeacherProfile());
   const [aggregate, setAggregate] = useState<ReportingAggregate>(EMPTY_AGGREGATE);
   const [batches, setBatches] = useState<StoredBatch[]>([]);
   const [draft, setDraft] = useState<WorkspaceBatchDraft>(createFreshDraft);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [driveStatus, setDriveStatus] = useState<DriveAuthStatus>(() => getDriveAuthStatus());
 
   const isOnline = useOnlineStatus();
   const { isInstallable, isInstalled, isFileProtocol, install } = usePWAInstall();
@@ -104,34 +100,13 @@ export default function App() {
     refreshLocalData();
   }, [refreshLocalData]);
 
+  // Register PWA Service Worker in production builds over http/https (never in dev preview iframe or file://)
   useEffect(() => {
-    return subscribeDriveAuth((status) => setDriveStatus(status));
-  }, []);
-
-  const handleConnectDrive = useCallback(async () => {
-    try {
-      const status = await connectGoogleDrive();
-      notify(
-        'success',
-        `Google Drive terhubung (${status.email || 'Akun Google'}). Backup & Restore otomatis aktif saat online.`
-      );
-    } catch (err: any) {
-      const msg = String(err?.message || 'Gagal menghubungkan Google Drive.');
-      notify('error', msg);
-      if (/verifikasi|test users|domain|diblokir/i.test(msg)) {
-        setDriveHelpOpen(true);
-      }
-    }
-  }, [notify]);
-
-  const handleDisconnectDrive = useCallback(async () => {
-    await disconnectGoogleDrive();
-    notify('success', 'Koneksi Google Drive diputus. Penyimpanan tetap berjalan secara lokal.');
-  }, [notify]);
-
-  // Register PWA Service Worker when running over http/https (never on file://)
-  useEffect(() => {
-    if (typeof window === 'undefined' || window.location.protocol === 'file:') {
+    if (
+      typeof window === 'undefined' ||
+      window.location.protocol === 'file:' ||
+      !import.meta.env.PROD
+    ) {
       return;
     }
     import('virtual:pwa-register')
@@ -218,7 +193,11 @@ export default function App() {
         ? draft.batchId
           ? `Sunting Sesi: ${draft.className || 'Tanpa Nama'}`
           : 'Kalkulator Katrol Nilai 3 Lapisan'
-        : 'Panduan Metodologi 3 Lapisan';
+        : activeView === 'privacy'
+          ? 'Kebijakan Privasi — FairGrade'
+          : activeView === 'terms'
+            ? 'Ketentuan Layanan — FairGrade'
+            : 'Panduan Metodologi 3 Lapisan';
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
@@ -257,48 +236,12 @@ export default function App() {
               className="w-full min-h-[42px] px-3.5 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 flex items-center gap-3 transition-colors whitespace-nowrap cursor-pointer"
             >
               <Laptop className="w-4 h-4 shrink-0 text-blue-700" />
-              <span className="truncate">Instal & Mode Offline</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDriveHelpOpen(true)}
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 flex items-center gap-3 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <HelpCircle className="w-4 h-4 shrink-0 text-slate-500" />
-              <span className="truncate">Panduan Verifikasi Google</span>
+              <span className="truncate">Instal &amp; Mode Offline</span>
             </button>
           </div>
         </nav>
 
         <div className="p-4 border-t border-slate-200 space-y-3">
-          {driveStatus.supported && (
-            <div className="px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Cloud
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    driveStatus.connected ? 'text-emerald-600' : 'text-slate-400'
-                  }`}
-                />
-                <span className="text-[11px] font-medium text-slate-700 truncate">
-                  {driveStatus.connected
-                    ? driveStatus.email || 'Drive Terhubung'
-                    : driveStatus.needsReauth
-                      ? 'Sambungkan Ulang Drive'
-                      : 'Drive Belum Terhubung'}
-                </span>
-              </div>
-              {!driveStatus.connected && (
-                <button
-                  type="button"
-                  disabled={!isOnline}
-                  onClick={handleConnectDrive}
-                  className="text-[11px] font-semibold text-blue-700 hover:underline whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
-                >
-                  Hubungkan
-                </button>
-              )}
-            </div>
-          )}
 
           <div className="px-1">
             <p className="text-sm font-semibold text-slate-900 truncate">{teacherProfile.fullName}</p>
@@ -315,6 +258,29 @@ export default function App() {
             <Settings className="w-3.5 h-3.5" />
             <span>Ubah Profil Guru</span>
           </button>
+          <div className="flex items-center justify-center gap-3 pt-1 text-[11px] text-slate-400">
+            <a
+              href="?page=privacy"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveView('privacy');
+              }}
+              className="hover:text-slate-700 hover:underline"
+            >
+              Kebijakan Privasi
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="?page=terms"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveView('terms');
+              }}
+              className="hover:text-slate-700 hover:underline"
+            >
+              Ketentuan
+            </a>
+          </div>
         </div>
       </aside>
 
@@ -367,18 +333,7 @@ export default function App() {
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 flex items-center gap-3 cursor-pointer"
               >
                 <Laptop className="w-4 h-4 text-blue-700" />
-                <span>Instal & Mode Offline</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setDriveHelpOpen(true);
-                }}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 flex items-center gap-3 cursor-pointer"
-              >
-                <HelpCircle className="w-4 h-4 text-slate-500" />
-                <span>Panduan Verifikasi Google</span>
+                <span>Instal &amp; Mode Offline</span>
               </button>
             </nav>
             <div className="p-4 border-t border-slate-200 space-y-3">
@@ -431,8 +386,8 @@ export default function App() {
               }`}
               title={
                 isOnline
-                  ? 'Terhubung ke internet — sinkronisasi Google Drive tersedia'
-                  : 'Mode Offline — semua fitur lokal aktif, Google Drive dinonaktifkan'
+                  ? 'Perangkat Online — seluruh fitur berjalan lokal & siap diinstal'
+                  : 'Mode Offline — seluruh fitur kalkulator & penyimpanan tetap berjalan penuh'
               }
             >
               {isOnline ? (
@@ -482,12 +437,6 @@ export default function App() {
             <GradeWorkspace
               teacherProfile={teacherProfile}
               draft={draft}
-              isOnline={isOnline}
-              driveStatus={driveStatus}
-              onConnectDrive={handleConnectDrive}
-              onDisconnectDrive={handleDisconnectDrive}
-              onOpenDriveHelp={() => setDriveHelpOpen(true)}
-              onDataRestored={refreshLocalData}
               onDraftChange={setDraft}
               onSaved={(savedId, msg) => {
                 setDraft((p) => ({ ...p, batchId: savedId }));
@@ -611,6 +560,34 @@ export default function App() {
               </div>
             </div>
           )}
+
+          {activeView === 'privacy' && (
+            <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 max-w-3xl space-y-5 text-sm text-slate-700 leading-relaxed">
+              <div>
+                <h2 className="font-display text-xl font-bold text-slate-900">
+                  Kebijakan Privasi — FairGrade
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">Diperbarui: Desember 2026</p>
+              </div>
+              <p>
+                FairGrade beroperasi 100% secara lokal (Offline-First) langsung di browser perangkat pengguna. Seluruh data siswa, nilai, sesi kelas, dan profil guru hanya disimpan di perangkat Anda sendiri tanpa dikirim ke server pihak ketiga mana pun.
+              </p>
+            </div>
+          )}
+
+          {activeView === 'terms' && (
+            <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 max-w-3xl space-y-5 text-sm text-slate-700 leading-relaxed">
+              <div>
+                <h2 className="font-display text-xl font-bold text-slate-900">
+                  Ketentuan Layanan — FairGrade
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">Diperbarui: Desember 2026</p>
+              </div>
+              <p>
+                FairGrade disediakan sebagai alat bantu kalkulasi katrol nilai berbasis Sistem 3 Lapisan bagi pendidik. Pengguna bertanggung jawab penuh atas keabsahan data nilai yang diimpor serta peninjauan hasil akhir sebelum diunggah ke sistem rapor resmi sekolah.
+              </p>
+            </div>
+          )}
         </main>
       </div>
 
@@ -654,11 +631,6 @@ export default function App() {
         onClose={() => setOfflineModalOpen(false)}
         onDataRestored={refreshLocalData}
         onNotify={notify}
-      />
-
-      <DriveHelpModal
-        open={driveHelpOpen}
-        onClose={() => setDriveHelpOpen(false)}
       />
     </div>
   );

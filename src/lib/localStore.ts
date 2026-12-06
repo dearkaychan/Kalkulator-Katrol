@@ -46,10 +46,6 @@ export interface StoredBatch {
   rankSafe: boolean;
   createdAt: string;
   updatedAt: string;
-  driveFileId?: string;
-  driveFileName?: string;
-  driveSyncedAt?: string;
-  driveWebViewLink?: string;
   entries: StoredBatchEntry[];
 }
 
@@ -201,10 +197,6 @@ export function saveBatch(input: {
     rankSafe: result.summary.rankSafe,
     createdAt: existingIdx >= 0 ? all[existingIdx].createdAt : now,
     updatedAt: now,
-    driveFileId: existingIdx >= 0 ? all[existingIdx].driveFileId : undefined,
-    driveFileName: existingIdx >= 0 ? all[existingIdx].driveFileName : undefined,
-    driveSyncedAt: existingIdx >= 0 ? all[existingIdx].driveSyncedAt : undefined,
-    driveWebViewLink: existingIdx >= 0 ? all[existingIdx].driveWebViewLink : undefined,
     entries,
   };
 
@@ -224,30 +216,6 @@ export function deleteBatchById(id: string): boolean {
   if (next.length === all.length) return false;
   writeStorage(BATCHES_KEY, JSON.stringify(next));
   return true;
-}
-
-export function updateBatchDriveMeta(
-  batchId: string,
-  driveMeta: {
-    driveFileId: string;
-    driveFileName: string;
-    driveSyncedAt: string;
-    driveWebViewLink?: string;
-  }
-): StoredBatch | null {
-  const all = listBatches();
-  const idx = all.findIndex((b) => b.id === batchId);
-  if (idx < 0) return null;
-  const updated: StoredBatch = {
-    ...all[idx],
-    driveFileId: driveMeta.driveFileId,
-    driveFileName: driveMeta.driveFileName,
-    driveSyncedAt: driveMeta.driveSyncedAt,
-    driveWebViewLink: driveMeta.driveWebViewLink,
-  };
-  all[idx] = updated;
-  writeStorage(BATCHES_KEY, JSON.stringify(all));
-  return updated;
 }
 
 export function getReportingSummary(): { summary: ReportingAggregate; batches: StoredBatch[] } {

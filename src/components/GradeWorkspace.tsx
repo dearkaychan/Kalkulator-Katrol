@@ -4,15 +4,11 @@ import {
   BarChart3,
   CheckCircle2,
   ClipboardPaste,
-  Cloud,
-  CloudOff,
   Download,
   FileSpreadsheet,
   FileText,
-  HelpCircle,
   Loader2,
   Plus,
-  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -20,26 +16,10 @@ import {
   Table as TableIcon,
   Trash2,
   Upload,
-  Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
+import { saveBatch, TeacherProfile } from '../lib/localStore';
 import {
-  downloadCloudBackupJson,
-  DriveAuthStatus,
-  findCloudBackupFile,
-  uploadCloudBackupJson,
-  uploadSessionExcelToDrive,
-} from '../lib/googleDrive';
-import {
-  exportBackupJson,
-  importBackupJson,
-  saveBatch,
-  TeacherProfile,
-  updateBatchDriveMeta,
-} from '../lib/localStore';
-import {
-  buildResultsXlsxArrayBuffer,
   downloadTemplateXlsx,
   exportResultsPdf,
   exportResultsXlsx,
@@ -67,68 +47,17 @@ export interface WorkspaceBatchDraft {
   rows: RawStudentRow[];
 }
 
-interface DriveOverwritePrompt {
-  batchId: string;
-  className: string;
-  existingFileId: string;
-  existingFileName: string;
-  newFileName: string;
-  arrayBuffer: ArrayBuffer;
-  description: string;
-}
-
 interface GradeWorkspaceProps {
   teacherProfile: TeacherProfile;
   draft: WorkspaceBatchDraft;
-  isOnline: boolean;
-  driveStatus: DriveAuthStatus;
-  onConnectDrive: () => Promise<void>;
-  onDisconnectDrive: () => Promise<void>;
-  onOpenDriveHelp: () => void;
-  onDataRestored: () => void;
   onDraftChange: React.Dispatch<React.SetStateAction<WorkspaceBatchDraft>>;
   onSaved: (batchId: string, message: string) => void;
   onNotify: (type: 'success' | 'error', text: string) => void;
 }
 
-function GoogleGIcon() {
-  return (
-    <svg
-      version="1.1"
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 48 48"
-      className="w-4 h-4 shrink-0"
-      aria-hidden="true"
-    >
-      <path
-        fill="#EA4335"
-        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-      />
-      <path
-        fill="#4285F4"
-        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-      />
-      <path
-        fill="#34A853"
-        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-      />
-    </svg>
-  );
-}
-
 export function GradeWorkspace({
   teacherProfile,
   draft,
-  isOnline,
-  driveStatus,
-  onConnectDrive,
-  onDisconnectDrive,
-  onOpenDriveHelp,
-  onDataRestored,
   onDraftChange,
   onSaved,
   onNotify,
@@ -141,24 +70,8 @@ export function GradeWorkspace({
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [saving, setSaving] = useState(false);
-  const [connectingDrive, setConnectingDrive] = useState(false);
-  const [syncingBackup, setSyncingBackup] = useState(false);
-  const [restoringDrive, setRestoringDrive] = useState(false);
 
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
-  const [driveOverwritePrompt, setDriveOverwritePrompt] = useState<DriveOverwritePrompt | null>(null);
-  const [uploadingDriveConfirm, setUploadingDriveConfirm] = useState(false);
-  const [driveBackupConfirm, setDriveBackupConfirm] = useState<{
-    existingFileId: string;
-    modifiedTime?: string;
-    jsonText: string;
-  } | null>(null);
-  const [driveRestoreConfirm, setDriveRestoreConfirm] = useState<{
-    modifiedTime?: string;
-    jsonText: string;
-    batchCount: number;
-    teacherName?: string;
-  } | null>(null);
 
   const [importedWorkbook, setImportedWorkbook] = useState<ParsedWorkbookResult | null>(null);
   const [selectedSheetName, setSelectedSheetName] = useState<string>('');
@@ -431,104 +344,6 @@ export function GradeWorkspace({
     onNotify('success', 'Data simulasi 12 siswa berhasil dimuat.');
   };
 
-  const handleConnectDriveClick = async () => {
-    if (!isOnline) {
-      onNotify('error', 'Koneksi internet diperlukan untuk menghubungkan Google Drive.');
-      return;
-    }
-    setConnectingDrive(true);
-    try {
-      await onConnectDrive();
-    } finally {
-      setConnectingDrive(false);
-    }
-  };
-
-  const handleBackupAllToDrive = async () => {
-    if (!isOnline) {
-      onNotify('error', 'Koneksi internet diperlukan untuk melakukan Backup ke Google Drive.');
-      return;
-    }
-    setSyncingBackup(true);
-    try {
-      const jsonText = exportBackupJson();
-      const existing = await findCloudBackupFile();
-      if (existing.exists && existing.fileId) {
-        setDriveBackupConfirm({
-          existingFileId: existing.fileId,
-          modifiedTime: existing.modifiedTime,
-          jsonText,
-        });
-        return;
-      }
-      await uploadCloudBackupJson(jsonText);
-      onNotify('success', 'Seluruh sesi kelas berhasil dicadangkan ke Google Drive.');
-    } catch (err: any) {
-      onNotify('error', err?.message || 'Gagal mencadangkan data ke Google Drive.');
-    } finally {
-      setSyncingBackup(false);
-    }
-  };
-
-  const handleConfirmBackupOverwrite = async () => {
-    if (!driveBackupConfirm) return;
-    setSyncingBackup(true);
-    try {
-      await uploadCloudBackupJson(driveBackupConfirm.jsonText, driveBackupConfirm.existingFileId);
-      setDriveBackupConfirm(null);
-      onNotify('success', 'Cadangan lengkap di Google Drive berhasil diperbarui.');
-    } catch (err: any) {
-      onNotify('error', err?.message || 'Gagal memperbarui cadangan di Google Drive.');
-    } finally {
-      setSyncingBackup(false);
-    }
-  };
-
-  const handleRestoreFromDrive = async () => {
-    if (!isOnline) {
-      onNotify('error', 'Koneksi internet diperlukan untuk memulihkan data dari Google Drive.');
-      return;
-    }
-    setRestoringDrive(true);
-    try {
-      const existing = await findCloudBackupFile();
-      if (!existing.exists || !existing.fileId) {
-        onNotify(
-          'error',
-          'Belum ditemukan file cadangan (FairGrade_Cloud_Backup.json) di folder Google Drive Anda.'
-        );
-        return;
-      }
-      const jsonText = await downloadCloudBackupJson(existing.fileId);
-      const parsed = JSON.parse(jsonText);
-      const batchCount = Array.isArray(parsed?.batches) ? parsed.batches.length : 0;
-      const teacherName =
-        typeof parsed?.profile?.fullName === 'string' ? parsed.profile.fullName : undefined;
-      setDriveRestoreConfirm({
-        modifiedTime: existing.modifiedTime,
-        jsonText,
-        batchCount,
-        teacherName,
-      });
-    } catch (err: any) {
-      onNotify('error', err?.message || 'Gagal membaca cadangan dari Google Drive.');
-    } finally {
-      setRestoringDrive(false);
-    }
-  };
-
-  const handleConfirmRestoreFromDrive = () => {
-    if (!driveRestoreConfirm) return;
-    try {
-      const { importedCount } = importBackupJson(driveRestoreConfirm.jsonText);
-      setDriveRestoreConfirm(null);
-      onDataRestored();
-      onNotify('success', `${importedCount} sesi kelas berhasil dipulihkan dari Google Drive.`);
-    } catch (err: any) {
-      onNotify('error', err?.message || 'Format file cadangan di Google Drive tidak valid.');
-    }
-  };
-
   const handleSaveToDb = async () => {
     if (!draft.className.trim() || !draft.subjectName.trim()) {
       onNotify('error', 'Lengkapi Nama Kelas dan Mata Pelajaran sebelum menyimpan.');
@@ -551,67 +366,6 @@ export function GradeWorkspace({
         rows: draft.rows,
       });
 
-      // If Google Drive is connected and device is online, auto-upload Excel copy
-      if (driveStatus.connected && isOnline) {
-        const meta = {
-          className: saved.className,
-          subjectName: saved.subjectName,
-          academicTerm: saved.academicTerm,
-          teacherName: teacherProfile.fullName,
-          schoolName: teacherProfile.schoolName,
-        };
-        const { arrayBuffer, fileName } = buildResultsXlsxArrayBuffer(meta, result);
-        const description = `Kelas ${saved.className} - ${saved.subjectName} (${saved.academicTerm}) | KKM ${saved.kkm}, Rata-rata ${saved.avgInitial} -> ${saved.avgFinal}`;
-
-        if (saved.driveFileId) {
-          // Require explicit user confirmation before overwriting an existing file on Google Drive
-          onSaved(saved.id, `Sesi ${saved.className} tersimpan di perangkat.`);
-          setDriveOverwritePrompt({
-            batchId: saved.id,
-            className: saved.className,
-            existingFileId: saved.driveFileId,
-            existingFileName: saved.driveFileName || fileName,
-            newFileName: fileName,
-            arrayBuffer,
-            description,
-          });
-          return;
-        }
-
-        try {
-          const uploaded = await uploadSessionExcelToDrive({
-            fileName,
-            arrayBuffer,
-            description,
-          });
-          updateBatchDriveMeta(saved.id, {
-            driveFileId: uploaded.fileId,
-            driveFileName: uploaded.fileName,
-            driveSyncedAt: new Date().toISOString(),
-            driveWebViewLink: uploaded.webViewLink,
-          });
-          onSaved(
-            saved.id,
-            `Sesi ${saved.className} tersimpan lokal & otomatis terunggah ke Google Drive.`
-          );
-          return;
-        } catch (driveErr: any) {
-          onSaved(
-            saved.id,
-            `Sesi ${saved.className} tersimpan di perangkat, tetapi gagal unggah ke Drive: ${driveErr?.message || 'Coba hubungkan ulang.'}`
-          );
-          return;
-        }
-      }
-
-      if (driveStatus.needsReauth && isOnline) {
-        onSaved(
-          saved.id,
-          `Sesi ${saved.className} tersimpan lokal. Klik "Sambungkan Ulang Drive" jika ingin mengunggah otomatis.`
-        );
-        return;
-      }
-
       onSaved(
         saved.id,
         isUpdate
@@ -622,36 +376,6 @@ export function GradeWorkspace({
       onNotify('error', err?.message || 'Gagal menyimpan sesi.');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleConfirmDriveOverwrite = async (mode: 'overwrite' | 'new') => {
-    if (!driveOverwritePrompt) return;
-    setUploadingDriveConfirm(true);
-    try {
-      const uploaded = await uploadSessionExcelToDrive({
-        fileName: driveOverwritePrompt.newFileName,
-        arrayBuffer: driveOverwritePrompt.arrayBuffer,
-        existingFileId: mode === 'overwrite' ? driveOverwritePrompt.existingFileId : undefined,
-        description: driveOverwritePrompt.description,
-      });
-      updateBatchDriveMeta(driveOverwritePrompt.batchId, {
-        driveFileId: uploaded.fileId,
-        driveFileName: uploaded.fileName,
-        driveSyncedAt: new Date().toISOString(),
-        driveWebViewLink: uploaded.webViewLink,
-      });
-      onSaved(
-        driveOverwritePrompt.batchId,
-        mode === 'overwrite'
-          ? `File "${uploaded.fileName}" di Google Drive berhasil diperbarui.`
-          : `Salinan baru "${uploaded.fileName}" berhasil diunggah ke Google Drive.`
-      );
-      setDriveOverwritePrompt(null);
-    } catch (err: any) {
-      onNotify('error', err?.message || 'Gagal mengunggah ke Google Drive.');
-    } finally {
-      setUploadingDriveConfirm(false);
     }
   };
 
@@ -776,143 +500,13 @@ export function GradeWorkspace({
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
               <span>
                 {saving
-                  ? driveStatus.connected && isOnline
-                    ? 'Menyimpan & Mengunggah...'
-                    : 'Menyimpan...'
+                  ? 'Menyimpan...'
                   : draft.batchId
                     ? 'Perbarui Sesi'
                     : 'Simpan Sesi'}
               </span>
             </button>
           </div>
-        </div>
-
-        {/* Offline-First + Online-Only Google Drive Sync, Backup & Restore Strip */}
-        <div className="pt-3.5 border-t border-slate-100 space-y-2.5">
-          {!driveStatus.supported ? (
-            <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
-              <div className="flex items-center gap-2">
-                <CloudOff className="w-4 h-4 text-slate-400 shrink-0" />
-                <span>
-                  Mode Aplikasi Lokal — seluruh data otomatis tersimpan langsung di perangkat ini.
-                </span>
-              </div>
-              <span
-                className={`inline-flex items-center gap-1.5 font-semibold shrink-0 ${
-                  isOnline ? 'text-emerald-700' : 'text-amber-700'
-                }`}
-              >
-                {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-                <span>{isOnline ? 'Online' : 'Offline'}</span>
-              </span>
-            </div>
-          ) : driveStatus.connected ? (
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
-                <Cloud className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>
-                  <strong className="text-slate-900">Google Drive Terhubung</strong>
-                  {driveStatus.email ? ` · ${driveStatus.email}` : ''}
-                </span>
-                <span className="text-slate-300" aria-hidden="true">·</span>
-                <span
-                  className={`inline-flex items-center gap-1 font-semibold ${
-                    isOnline ? 'text-emerald-700' : 'text-amber-700'
-                  }`}
-                >
-                  {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-                  <span>{isOnline ? 'Online' : 'Offline'}</span>
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={!isOnline || syncingBackup || restoringDrive}
-                  onClick={handleBackupAllToDrive}
-                  className="min-h-[36px] px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {syncingBackup ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Upload className="w-3.5 h-3.5" />
-                  )}
-                  <span>{syncingBackup ? 'Mencadangkan...' : 'Backup ke Drive'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!isOnline || restoringDrive || syncingBackup}
-                  onClick={handleRestoreFromDrive}
-                  className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {restoringDrive ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-700" />
-                  ) : (
-                    <RefreshCw className="w-3.5 h-3.5 text-emerald-700" />
-                  )}
-                  <span>{restoringDrive ? 'Memuat...' : 'Pulihkan dari Drive'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!isOnline}
-                  onClick={onDisconnectDrive}
-                  className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Putuskan
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                <Cloud className="w-4 h-4 text-slate-400 shrink-0" />
-                <span>
-                  {driveStatus.needsReauth
-                    ? `Sesi Google Drive (${driveStatus.email || 'Akun Google'}) perlu disambungkan ulang.`
-                    : 'Semua data tersimpan otomatis di perangkat. Hubungkan Google Drive untuk Backup & Restore online.'}
-                </span>
-                <button
-                  type="button"
-                  onClick={onOpenDriveHelp}
-                  className="inline-flex items-center gap-1 text-blue-700 hover:underline font-medium whitespace-nowrap cursor-pointer"
-                >
-                  <HelpCircle className="w-3.5 h-3.5" />
-                  <span>Kendala verifikasi Google?</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                disabled={connectingDrive || !isOnline}
-                onClick={handleConnectDriveClick}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium inline-flex items-center gap-2.5 shadow-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer self-start lg:self-auto"
-              >
-                {connectingDrive ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
-                ) : (
-                  <GoogleGIcon />
-                )}
-                <span>
-                  {!isOnline
-                    ? 'Google Drive (Perlu Internet)'
-                    : driveStatus.needsReauth
-                      ? 'Sambungkan Ulang Google Drive'
-                      : 'Hubungkan Google Drive'}
-                </span>
-              </button>
-            </div>
-          )}
-
-          {driveStatus.supported && !isOnline && (
-            <div className="px-3 py-2 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-900 flex items-center gap-2">
-              <WifiOff className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-              <span>
-                Koneksi internet diperlukan untuk sinkronisasi Google Drive. Seluruh pengolahan nilai dan tombol Simpan Sesi tetap bekerja penuh secara offline di perangkat Anda.
-              </span>
-            </div>
-          )}
         </div>
       </section>
 
@@ -1746,195 +1340,6 @@ export function GradeWorkspace({
                 className="min-h-[40px] px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 Terapkan {pastedPreview.length} Baris
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Explicit Confirmation Modal Before Overwriting Existing Google Drive File */}
-      {driveOverwritePrompt && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="drive-overwrite-title"
-        >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg overflow-hidden shadow-lg">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Cloud className="w-5 h-5 text-blue-700 shrink-0" />
-                <h3 id="drive-overwrite-title" className="font-display text-base font-bold text-slate-900">
-                  Perbarui File di Google Drive?
-                </h3>
-              </div>
-              <button
-                type="button"
-                disabled={uploadingDriveConfirm}
-                onClick={() => setDriveOverwritePrompt(null)}
-                aria-label="Tutup konfirmasi Google Drive"
-                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-3 text-sm text-slate-700 leading-relaxed">
-              <p>
-                Perubahan sesi <strong>{driveOverwritePrompt.className}</strong> sudah tersimpan secara lokal di perangkat Anda.
-              </p>
-              <p>
-                File Excel <span className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">{driveOverwritePrompt.existingFileName}</span> sudah ada di folder <strong>FairGrade - Katrol Nilai</strong> pada Google Drive Anda. Apakah Anda ingin menimpa/memperbarui file tersebut dengan versi terbaru?
-              </p>
-            </div>
-
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={uploadingDriveConfirm}
-                onClick={() => setDriveOverwritePrompt(null)}
-                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer"
-              >
-                Simpan Lokal Saja
-              </button>
-              <button
-                type="button"
-                disabled={uploadingDriveConfirm}
-                onClick={() => handleConfirmDriveOverwrite('new')}
-                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs sm:text-sm font-medium text-blue-800 cursor-pointer disabled:opacity-50"
-              >
-                Unggah File Baru
-              </button>
-              <button
-                type="button"
-                disabled={uploadingDriveConfirm}
-                onClick={() => handleConfirmDriveOverwrite('overwrite')}
-                className="min-h-[40px] px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {uploadingDriveConfirm ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Upload className="w-4 h-4" />
-                )}
-                <span>{uploadingDriveConfirm ? 'Mengunggah...' : 'Perbarui File di Drive'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Confirmation Modal Before Overwriting Full Cloud Backup in Google Drive */}
-      {driveBackupConfirm && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="drive-backup-title"
-        >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden shadow-lg">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 id="drive-backup-title" className="font-display text-base font-bold text-slate-900">
-                Perbarui Cadangan Google Drive?
-              </h3>
-              <button
-                type="button"
-                disabled={syncingBackup}
-                onClick={() => setDriveBackupConfirm(null)}
-                aria-label="Tutup dialog cadangan"
-                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-2.5 text-sm text-slate-700 leading-relaxed">
-              <p>
-                Sudah ada file cadangan lengkap di Google Drive Anda
-                {driveBackupConfirm.modifiedTime
-                  ? ` (diperbarui ${new Date(driveBackupConfirm.modifiedTime).toLocaleString('id-ID')})`
-                  : ''}
-                .
-              </p>
-              <p className="text-xs text-slate-500">
-                Apakah Anda ingin memperbarui file cadangan tersebut dengan seluruh sesi kelas terbaru dari perangkat ini?
-              </p>
-            </div>
-
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={syncingBackup}
-                onClick={() => setDriveBackupConfirm(null)}
-                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={syncingBackup}
-                onClick={handleConfirmBackupOverwrite}
-                className="min-h-[40px] px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {syncingBackup ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                <span>{syncingBackup ? 'Memperbarui...' : 'Perbarui Cadangan'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Confirmation Modal Before Restoring Backup From Google Drive */}
-      {driveRestoreConfirm && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="drive-restore-title"
-        >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden shadow-lg">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 id="drive-restore-title" className="font-display text-base font-bold text-slate-900">
-                Pulihkan Data dari Google Drive?
-              </h3>
-              <button
-                type="button"
-                onClick={() => setDriveRestoreConfirm(null)}
-                aria-label="Tutup dialog pemulihan"
-                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-2.5 text-sm text-slate-700 leading-relaxed">
-              <p>
-                Ditemukan cadangan berisi <strong>{driveRestoreConfirm.batchCount} sesi kelas</strong>
-                {driveRestoreConfirm.teacherName ? ` (${driveRestoreConfirm.teacherName})` : ''}
-                {driveRestoreConfirm.modifiedTime
-                  ? ` yang terakhir disimpan pada ${new Date(driveRestoreConfirm.modifiedTime).toLocaleString('id-ID')}`
-                  : ''}
-                .
-              </p>
-              <p className="text-xs text-slate-500">
-                Sesi dari Google Drive akan digabungkan ke penyimpanan lokal perangkat ini dan memperbarui sesi dengan ID yang sama.
-              </p>
-            </div>
-
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDriveRestoreConfirm(null)}
-                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmRestoreFromDrive}
-                className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
-              >
-                <RefreshCw className="w-4 h-4" />
-                <span>Pulihkan Sekarang</span>
               </button>
             </div>
           </div>

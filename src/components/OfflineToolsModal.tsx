@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
+  Copy,
   Download,
   Laptop,
   MonitorDown,
@@ -34,19 +35,47 @@ export function OfflineToolsModal({
   const triggerDownload = async (url: string, filename: string, successText: string) => {
     setDownloadingKey(filename);
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { credentials: 'same-origin' });
       if (!res.ok) {
         throw new Error(`Berkas ${filename} belum tersedia.`);
       }
-      const blob = await res.blob();
-      const objectUrl = URL.createObjectURL(blob);
+
+      const contentType = res.headers.get('content-type') || '';
+      const buffer = await res.arrayBuffer();
+
+      if (!filename.endsWith('.png')) {
+        const previewText = new TextDecoder('utf-8').decode(buffer.slice(0, 4096));
+        if (/Action required to load your app|blocking a required security cookie/i.test(previewText)) {
+          throw new Error(
+            'Browser memblokir cookie pratinjau (umum terjadi di Safari). Buka Tautan Publik (Shared URL) di tab baru atau gunakan Chrome/Edge.'
+          );
+        }
+        if (filename.endsWith('.html')) {
+          const fullCheck = new TextDecoder('utf-8').decode(buffer);
+          if (!fullCheck.includes('<div id="root"></div>')) {
+            throw new Error(
+              'Berkas offline belum siap atau terblokir cookie pratinjau. Buka langsung lewat tab baru untuk mengunduh.'
+            );
+          }
+        } else if (filename.endsWith('.json')) {
+          JSON.parse(new TextDecoder('utf-8').decode(buffer));
+        } else if (filename.endsWith('.js') && /^\s*<!doctype|^\s*<html/i.test(previewText)) {
+          throw new Error(`Berkas ${filename} tidak valid (terima halaman HTML).`);
+        }
+      } else if (!contentType.includes('image/png')) {
+        throw new Error('Berkas ikon PNG tidak tersedia atau terhalang cookie pratinjau.');
+      }
+
+      const downloadBlob = new Blob([buffer], { type: 'application/octet-stream' });
+      const objectUrl = URL.createObjectURL(downloadBlob);
       const a = document.createElement('a');
       a.href = objectUrl;
       a.download = filename;
+      a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(objectUrl);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 2500);
       onNotify('success', successText);
     } catch (err: any) {
       onNotify('error', err?.message || `Gagal mengunduh ${filename}.`);
@@ -59,21 +88,32 @@ export function OfflineToolsModal({
     triggerDownload(
       './FairGrade-Offline.html',
       'FairGrade-Offline.html',
-      'FairGrade-Offline.html berhasil diunduh. Klik dua kali file tersebut di Windows atau macOS untuk menjalankan tanpa internet.'
+      'FairGrade-Offline.html berhasil diunduh. Kirim file ini atau klik dua kali di Windows/macOS untuk membuka tanpa internet.'
     );
+
+  const handleCopyAppLink = async () => {
+    try {
+      const shareUrl = `${window.location.origin}${window.location.pathname}`;
+      await navigator.clipboard.writeText(shareUrl);
+      onNotify('success', 'Tautan aplikasi berhasil disalin. Silakan tempel dan kirim ke klien Anda.');
+    } catch {
+      onNotify('error', 'Gagal menyalin otomatis. Salin tautan langsung dari bilah alamat browser.');
+    }
+  };
 
   const handleExportBackup = () => {
     const json = exportBackupJson();
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const blob = new Blob([json], { type: 'application/octet-stream' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     const dateTag = new Date().toISOString().slice(0, 10);
     a.href = url;
     a.download = `Cadangan_FairGrade_${dateTag}.json`;
+    a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 2500);
     onNotify('success', 'Cadangan seluruh sesi kelas (.json) berhasil diunduh.');
   };
 
@@ -206,11 +246,45 @@ export function OfflineToolsModal({
               <div>
                 <p className="text-sm font-semibold text-slate-900">Selesai — Jalan 100% Offline</p>
                 <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                  Ikon <strong>FairGrade</strong> langsung muncul di Desktop / Start Menu / Layar Utama. Aplikasi bisa dibuka kapan saja tanpa internet, dan hanya membutuhkan internet saat Anda menekan tombol sinkronisasi Google Drive.
+                  Ikon <strong>FairGrade</strong> langsung muncul di Desktop / Start Menu / Layar Utama. Aplikasi berjalan 100% tanpa internet, dan seluruh data kelas serta profil guru tersimpan aman di perangkat Anda.
                 </p>
               </div>
             </div>
           </div>
+
+          {!isFileProtocol && (
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-900">Bagikan Langsung ke Klien</p>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  Kirim link aplikasi atau unduh 1 file siap pakai tanpa internet.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCopyAppLink}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-blue-700" />
+                  <span>Salin Link Aplikasi</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingKey === 'FairGrade-Offline.html'}
+                  onClick={handleDownloadPortableHtml}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                >
+                  <MonitorDown className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>
+                    {downloadingKey === 'FairGrade-Offline.html'
+                      ? 'Menyiapkan...'
+                      : 'Unduh File Offline'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Collapsible Advanced Options (GitHub Pages Bundle, Portable HTML & Manual JSON Backup) */}
           <details className="rounded-xl border border-slate-200 bg-white group">
@@ -228,7 +302,7 @@ export function OfflineToolsModal({
                         Paket Siap Upload GitHub Pages (Path Relatif ./)
                       </p>
                       <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
-                        Simpan 4 file berikut ke satu folder lalu unggah ke repositori GitHub Pages Anda. Isi <span className="font-mono">GOOGLE_CLIENT_ID</span> di baris atas <span className="font-mono">index.html</span> bila ingin mengaktifkan sinkronisasi Google Drive.
+                        Simpan 4 file berikut ke satu folder lalu unggah ke repositori GitHub Pages Anda. Langsung siap jalan 100% offline tanpa konfigurasi apa pun.
                       </p>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

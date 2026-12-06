@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
-  Cloud,
   FileSpreadsheet,
   FileText,
   FolderOpen,
@@ -356,19 +355,8 @@ export function ReportingDashboard({
                         <p className="font-semibold text-slate-900">
                           {b.className} · {b.subjectName}
                         </p>
-                        <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
-                          <span>
-                            {b.academicTerm} · Diperbarui {new Date(b.updatedAt).toLocaleDateString('id-ID')}
-                          </span>
-                          {b.driveSyncedAt && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
-                                <Cloud className="w-3 h-3" />
-                                Tersinkron Drive
-                              </span>
-                            </>
-                          )}
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {b.academicTerm} · Diperbarui {new Date(b.updatedAt).toLocaleDateString('id-ID')}
                         </p>
                       </td>
                       <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-slate-700">
@@ -471,7 +459,6 @@ export function ReportingDashboard({
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5">
                         {b.academicTerm} · {b.studentCount} siswa
-                        {b.driveSyncedAt ? ' · Tersinkron Drive' : ''}
                       </p>
                     </div>
                     <span className="font-mono tabular-nums text-xs font-semibold text-emerald-700 shrink-0">

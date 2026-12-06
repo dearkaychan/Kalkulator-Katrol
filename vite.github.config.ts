@@ -30,15 +30,7 @@ function githubPagesHtmlTransform(): Plugin {
         .replace('./apple-touch-icon.png', './icon.png')
         .replace('type="image/svg+xml" href="./icon.svg"', 'type="image/png" href="./icon.png"');
 
-      const headInjection = [
-        '    <link rel="manifest" href="./manifest.json" />',
-        '    <script>',
-        '      // Konfigurasi Google Drive untuk GitHub Pages:',
-        '      // Ganti teks di bawah dengan Client ID Web OAuth Anda dari Google Cloud Console',
-        '      const GOOGLE_CLIENT_ID = "MASUKKAN_CLIENT_ID_DISINI";',
-        '      window.FAIRGRADE_GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID;',
-        '    </script>',
-      ].join('\n');
+      const headInjection = '    <link rel="manifest" href="./manifest.json" />';
 
       const swRegistration = [
         '    <script>',
