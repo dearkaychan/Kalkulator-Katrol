@@ -34,9 +34,15 @@ function githubPagesHtmlTransform(): Plugin {
 
       const swRegistration = [
         '    <script>',
+        '      window.addEventListener("error", function (ev) {',
+        '        var root = document.getElementById("root");',
+        '        if (root && root.textContent && root.textContent.indexOf("Memuat FairGrade") !== -1) {',
+        '          root.innerHTML = "<div style=\\"max-width:460px;margin:60px auto;padding:20px;border:1px solid #fecaca;border-radius:12px;background:#fff;font-family:system-ui,sans-serif;color:#1e293b\\"><h2 style=\\"margin:0 0 8px;font-size:16px;color:#b91c1c\\">Aplikasi Gagal Dimuat</h2><p style=\\"margin:0;font-size:13px;line-height:1.5\\">" + (ev.message || "Terjadi kesalahan skrip. Coba tekan Ctrl+Shift+R atau hapus cache browser.") + "</p></div>";',
+        '        }',
+        '      });',
         "      if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {",
         "        window.addEventListener('load', function () {",
-        "          navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});",
+        "          navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) { reg.update(); }).catch(function () {});",
         '        });',
         '      }',
         '    </script>',

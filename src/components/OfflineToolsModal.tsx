@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { exportBackupJson, importBackupJson } from '../lib/localStore';
+import { createZipBlob } from '../lib/zipBuilder';
 
 interface OfflineToolsModalProps {
   open: boolean;
@@ -52,7 +53,7 @@ export function OfflineToolsModal({
         }
         if (filename.endsWith('.html')) {
           const fullCheck = new TextDecoder('utf-8').decode(buffer);
-          if (!fullCheck.includes('<div id="root"></div>')) {
+          if (!fullCheck.includes('id="root"')) {
             throw new Error(
               'Berkas offline belum siap atau terblokir cookie pratinjau. Buka langsung lewat tab baru untuk mengunduh.'
             );
@@ -90,6 +91,61 @@ export function OfflineToolsModal({
       'FairGrade-Offline.html',
       'FairGrade-Offline.html berhasil diunduh. Kirim file ini atau klik dua kali di Windows/macOS untuk membuka tanpa internet.'
     );
+
+  const handleDownloadGitHubZip = async () => {
+    setDownloadingKey('github-zip');
+    try {
+      const filesToFetch = [
+        { name: 'index.html', url: './github-pages/index.html' },
+        { name: 'manifest.json', url: './github-pages/manifest.json' },
+        { name: 'sw.js', url: './github-pages/sw.js' },
+        { name: 'icon.png', url: './github-pages/icon.png' },
+      ];
+
+      const entries = await Promise.all(
+        filesToFetch.map(async (item) => {
+          const res = await fetch(item.url, { credentials: 'same-origin' });
+          if (!res.ok) throw new Error(`Gagal mengambil ${item.name}.`);
+          const buffer = await res.arrayBuffer();
+          const bytes = new Uint8Array(buffer);
+          if (!item.name.endsWith('.png')) {
+            const text = new TextDecoder('utf-8').decode(bytes.slice(0, 4096));
+            if (/Action required to load your app|blocking a required security cookie/i.test(text)) {
+              throw new Error(
+                'Browser memblokir cookie pratinjau (umum di Safari). Buka lewat Chrome/Edge atau tab baru untuk mengunduh.'
+              );
+            }
+          }
+          if (item.name === 'index.html') {
+            const fullHtml = new TextDecoder('utf-8').decode(bytes);
+            if (!fullHtml.includes('id="root"')) {
+              throw new Error('Berkas index.html GitHub Pages belum valid.');
+            }
+          }
+          return { name: item.name, data: bytes };
+        })
+      );
+
+      const zipBlob = createZipBlob(entries);
+      const objectUrl = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = 'FairGrade-GitHub-Pages.zip';
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 2500);
+      onNotify(
+        'success',
+        'FairGrade-GitHub-Pages.zip berhasil diunduh. Ekstrak ZIP lalu upload semua 4 file isinya ke repositori GitHub Pages Anda.'
+      );
+    } catch (err: any) {
+      onNotify('error', err?.message || 'Gagal menyiapkan paket ZIP GitHub Pages.');
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
 
   const handleCopyAppLink = async () => {
     try {
@@ -286,73 +342,89 @@ export function OfflineToolsModal({
             </div>
           )}
 
-          {/* Collapsible Advanced Options (GitHub Pages Bundle, Portable HTML & Manual JSON Backup) */}
+          {!isFileProtocol && (
+            <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    Deploy ke GitHub Pages (Siap Pakai Tanpa Layar Putih)
+                  </p>
+                  <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                    Unduh paket ZIP lalu ekstrak. Upload ke-4 file di dalamnya (<span className="font-mono">index.html</span>, <span className="font-mono">manifest.json</span>, <span className="font-mono">sw.js</span>, <span className="font-mono">icon.png</span>) ke root repositori GitHub Pages Anda (Branch: <span className="font-mono">main</span>, Folder: <span className="font-mono">/ (root)</span>).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={downloadingKey === 'github-zip'}
+                  onClick={handleDownloadGitHubZip}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>
+                    {downloadingKey === 'github-zip' ? 'Menyiapkan ZIP...' : 'Unduh Paket GitHub Pages (.zip)'}
+                  </span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                {(
+                  [
+                    { file: 'index.html', url: './github-pages/index.html' },
+                    { file: 'manifest.json', url: './github-pages/manifest.json' },
+                    { file: 'sw.js', url: './github-pages/sw.js' },
+                    { file: 'icon.png', url: './github-pages/icon.png' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.file}
+                    type="button"
+                    disabled={downloadingKey === item.file}
+                    onClick={() =>
+                      triggerDownload(
+                        item.url,
+                        item.file,
+                        `${item.file} berhasil diunduh ke folder Unduhan Anda.`
+                      )
+                    }
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  >
+                    <Download className="w-3 h-3 text-blue-700 shrink-0" />
+                    <span className="font-mono">{item.file}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                <strong>Catatan:</strong> Jika Anda push seluruh kode proyek ini ke GitHub, pilih <strong>Settings → Pages → Source: GitHub Actions</strong> (workflow sudah tersedia) agar otomatis ter-build. Jika sebelumnya pernah membuka halaman putih, tekan <strong>Ctrl+Shift+R</strong> (Windows) / <strong>Cmd+Shift+R</strong> (Mac) setelah upload ulang.
+              </p>
+            </div>
+          )}
+
+          {/* Collapsible Advanced Options (Portable HTML & Manual JSON Backup) */}
           <details className="rounded-xl border border-slate-200 bg-white group">
             <summary className="px-4 py-3 text-xs font-semibold text-slate-700 cursor-pointer flex items-center justify-between list-none select-none hover:bg-slate-50 rounded-xl">
-              <span>Opsi Lanjutan (File GitHub Pages, HTML Offline & Cadangan JSON)</span>
+              <span>Opsi Lanjutan (File Offline Mandiri & Cadangan JSON)</span>
               <ChevronDown className="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180" />
             </summary>
 
             <div className="px-4 pb-4 pt-3 border-t border-slate-100 space-y-4">
               {!isFileProtocol && (
-                <>
-                  <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/80 space-y-2.5">
-                    <div>
-                      <p className="text-xs font-semibold text-slate-900">
-                        Paket Siap Upload GitHub Pages (Path Relatif ./)
-                      </p>
-                      <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
-                        Simpan 4 file berikut ke satu folder lalu unggah ke repositori GitHub Pages Anda. Langsung siap jalan 100% offline tanpa konfigurasi apa pun.
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {(
-                        [
-                          { file: 'index.html', url: './github-pages/index.html' },
-                          { file: 'manifest.json', url: './github-pages/manifest.json' },
-                          { file: 'sw.js', url: './github-pages/sw.js' },
-                          { file: 'icon.png', url: './github-pages/icon.png' },
-                        ] as const
-                      ).map((item) => (
-                        <button
-                          key={item.file}
-                          type="button"
-                          disabled={downloadingKey === item.file}
-                          onClick={() =>
-                            triggerDownload(
-                              item.url,
-                              item.file,
-                              `${item.file} berhasil diunduh ke folder Unduhan Anda.`
-                            )
-                          }
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
-                        >
-                          <Download className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                          <span className="font-mono">{item.file}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <p className="text-xs text-slate-600 flex-1">
-                      Butuh file mandiri untuk disimpan di flashdisk? Unduh <span className="font-mono">FairGrade-Offline.html</span>.
-                    </p>
-                    <button
-                      type="button"
-                      disabled={downloadingKey === 'FairGrade-Offline.html'}
-                      onClick={handleDownloadPortableHtml}
-                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-                    >
-                      <MonitorDown className="w-3.5 h-3.5 text-blue-700" />
-                      <span>
-                        {downloadingKey === 'FairGrade-Offline.html'
-                          ? 'Menyiapkan...'
-                          : 'Unduh File Offline (.html)'}
-                      </span>
-                    </button>
-                  </div>
-                </>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <p className="text-xs text-slate-600 flex-1">
+                    Butuh file mandiri untuk disimpan di flashdisk? Unduh <span className="font-mono">FairGrade-Offline.html</span>.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={downloadingKey === 'FairGrade-Offline.html'}
+                    onClick={handleDownloadPortableHtml}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  >
+                    <MonitorDown className="w-3.5 h-3.5 text-blue-700" />
+                    <span>
+                      {downloadingKey === 'FairGrade-Offline.html'
+                        ? 'Menyiapkan...'
+                        : 'Unduh File Offline (.html)'}
+                    </span>
+                  </button>
+                </div>
               )}
 
               <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">

@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import {
-  AuthenticatedRequest,
+  type AuthenticatedRequest,
   hashPassword,
   issueSessionToken,
   requireAuth,
@@ -12,9 +12,9 @@ import {
   verifyPassword,
 } from './server/auth.ts';
 import { batchRepo, toSafeUser, userRepo } from './server/db.ts';
-import { calculateThreeTierCurve, RawStudentRow } from './src/lib/threeTierEngine.ts';
+import { calculateThreeTierCurve, type RawStudentRow } from './src/lib/threeTierEngine.ts';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);

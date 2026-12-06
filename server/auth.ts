@@ -3,7 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
-import { SafeUser, toSafeUser, userRepo } from './db.ts';
+import { type SafeUser, toSafeUser, userRepo } from './db.ts';
 
 if (!getApps().length && firebaseConfig?.projectId) {
   initializeApp({

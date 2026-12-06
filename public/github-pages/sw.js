@@ -1,10 +1,12 @@
-const CACHE_NAME = 'fairgrade-ghpages-v2';
+const CACHE_NAME = 'fairgrade-ghpages-v3';
 const FONT_CACHE_NAME = 'fairgrade-fonts-v1';
 const LOCAL_ASSETS = ['./', './index.html', './manifest.json', './icon.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(LOCAL_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(LOCAL_ASSETS.map((asset) => cache.add(asset)))
+    )
   );
   self.skipWaiting();
 });
@@ -65,9 +67,10 @@ self.addEventListener('fetch', (event) => {
           return networkRes;
         })
         .catch(() =>
-          caches
-            .match(request)
-            .then((cached) => cached || caches.match('./index.html') || caches.match('./'))
+          caches.match(request).then((cached) => {
+            if (cached) return cached;
+            return caches.match('./index.html').then((idx) => idx || caches.match('./'));
+          })
         )
     );
     return;
